@@ -41,20 +41,31 @@ const ChatArea = ({ onBack }) => {
 
   const otherUser = activeConversation?.otherUser;
 
+  const loadedConversations = useRef(new Set());
+
   // Load messages when active conversation changes
   useEffect(() => {
     if (!activeConversation) return;
+    const convId = activeConversation.id;
+
+    // If already loaded (cached), just mark as read — don't reload
+    if (loadedConversations.current.has(convId)) {
+      messageService.markAsRead(convId).catch(() => {});
+      dispatch(markConversationRead(convId));
+      return;
+    }
 
     const loadMessages = async () => {
       dispatch(setLoadingMessages(true));
       try {
-        const data = await messageService.getHistory(activeConversation.id, 0, 50);
-        dispatch(setMessages({ conversationId: activeConversation.id, messages: data }));
-        dispatch(setHasMore({ conversationId: activeConversation.id, hasMore: data.length === 50 }));
+        const data = await messageService.getHistory(convId, 0, 50);
+        dispatch(setMessages({ conversationId: convId, messages: data }));
+        dispatch(setHasMore({ conversationId: convId, hasMore: data.length === 50 }));
+        loadedConversations.current.add(convId);
 
         // Mark as read
-        await messageService.markAsRead(activeConversation.id);
-        dispatch(markConversationRead(activeConversation.id));
+        await messageService.markAsRead(convId);
+        dispatch(markConversationRead(convId));
       } catch (err) {
         toast.error("Erreur lors du chargement des messages");
       } finally {

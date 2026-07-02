@@ -43,7 +43,17 @@ const chatSlice = createSlice({
     },
     setMessages: (state, action) => {
       const { conversationId, messages } = action.payload;
-      state.messages[conversationId] = messages;
+      // Keep any optimistic messages (those with optimisticId) that haven't been confirmed yet
+      const existing = state.messages[conversationId] || [];
+      const optimistic = existing.filter((m) => m.optimisticId);
+      // Merge: server messages first, then any optimistic not yet in server results
+      const serverIds = new Set(messages.map((m) => m.id));
+      const pendingOptimistic = optimistic.filter(
+        (opt) => !messages.some(
+          (m) => m.content === opt.content && m.conversationId === opt.conversationId
+        )
+      );
+      state.messages[conversationId] = [...messages, ...pendingOptimistic];
     },
     appendOlderMessages: (state, action) => {
       const { conversationId, messages } = action.payload;
@@ -56,20 +66,22 @@ const chatSlice = createSlice({
       if (!state.messages[conversationId]) {
         state.messages[conversationId] = [];
       }
-      // Avoid duplicates (optimistic UI reconciliation)
-      const exists = state.messages[conversationId].find(
-        (m) => m.id === msg.id || (m.optimisticId && m.optimisticId === msg.optimisticId)
+      // Check for exact id duplicate
+      if (msg.id && state.messages[conversationId].find((m) => m.id === msg.id)) {
+        return;
+      }
+      // Try to reconcile with an optimistic message by matching content + conversationId
+      const optimisticIdx = state.messages[conversationId].findIndex(
+        (m) => m.optimisticId &&
+          m.content === msg.content &&
+          m.conversationId === msg.conversationId &&
+          m.sender?.id === msg.sender?.id
       );
-      if (!exists) {
-        state.messages[conversationId].push(msg);
+      if (optimisticIdx !== -1) {
+        // Replace optimistic with confirmed real message
+        state.messages[conversationId][optimisticIdx] = msg;
       } else {
-        // Replace optimistic message with real one
-        const idx = state.messages[conversationId].findIndex(
-          (m) => m.optimisticId && m.optimisticId === msg.optimisticId
-        );
-        if (idx !== -1) {
-          state.messages[conversationId][idx] = msg;
-        }
+        state.messages[conversationId].push(msg);
       }
     },
     addOptimisticMessage: (state, action) => {
